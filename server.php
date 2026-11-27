@@ -10,7 +10,22 @@
 declare(strict_types=1);
 
 session_start();
-$config = require __DIR__ . '/config.php';
+// The configuration ships as config.example.php (a placeholder, no secrets):
+// copy it to config.php and set your own agent_token before first use. The
+// guard below says exactly that instead of a bare "failed to open stream".
+$configFile = __DIR__ . '/config.php';
+if (!is_file($configFile)) {
+    $hint = 'config.php not found - copy config.example.php to config.php and set a long random agent_token in it (README.md, installation step 2).';
+    if (isset($_GET['api'])) {
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        http_response_code(500);
+        exit(json_encode(['error' => $hint]));
+    }
+    http_response_code(500);
+    exit('<!doctype html><html><head><meta charset="utf-8"><title>Setup - Remote web shell</title></head><body style="font-family:system-ui,sans-serif;background:#1a1d21;color:#e8eaed;padding:2rem"><h1>Configuration missing</h1><p>' . htmlspecialchars($hint, ENT_QUOTES) . '</p></body></html>');
+}
+$config = require $configFile;
 const OUTPUT_LIMIT = 100000; // chars of command output kept per command
 
 // --- database (SQLite file, created on first run) ---------------------------
@@ -94,21 +109,50 @@ if ($api !== null) {
     exit(json_encode(['error' => 'unknown api']));
 }
 
-// --- web authentication -------------------------------------------------------
+// --- web authentication + one-time admin setup -------------------------------
+// #121 round 2: hosts without shell access cannot run create_user.php, so
+// the FIRST page load offers a one-time setup form instead: the admin
+// account is created right here (CSRF-protected, password >= 8 chars). Once
+// any user exists the setup is locked forever and the page shows the
+// ordinary sign-in form it always did - the two forms share one template.
 $user = current_user($pdo);
 if (!$user) {
+    $needsSetup = (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn() === 0;
     $error = '';
+    $notice = '';
     if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && csrf_ok()) {
-        $s = $pdo->prepare('SELECT * FROM users WHERE username=?');
-        $s->execute([trim((string)($_POST['username'] ?? ''))]);
-        $u = $s->fetch(PDO::FETCH_ASSOC);
-        if ($u && password_verify((string)($_POST['password'] ?? ''), $u['password_hash'])) {
-            session_regenerate_id(true);
-            $_SESSION['uid'] = (int)$u['id'];
-            header('Location: ?page=console');
-            exit;
+        if ($needsSetup) {
+            $username = trim((string)($_POST['username'] ?? ''));
+            $password = (string)($_POST['password'] ?? '');
+            $confirm  = (string)($_POST['password_confirm'] ?? '');
+            if ($username === '') {
+                $error = 'Username must not be empty.';
+            } elseif (strlen($password) < 8) {
+                $error = 'The password needs at least 8 characters.';
+            } elseif ($password !== $confirm) {
+                $error = 'The two passwords do not match.';
+            } else {
+                try {
+                    $pdo->prepare('INSERT INTO users(username,password_hash,created_at) VALUES(?,?,?)')
+                        ->execute([$username, password_hash($password, PASSWORD_DEFAULT), time()]);
+                    $needsSetup = false; // the one-time setup is done and locked from now on
+                    $notice = 'Admin account created - sign in below.';
+                } catch (PDOException $e) {
+                    $error = 'That username appears to be taken already.';
+                }
+            }
+        } else {
+            $s = $pdo->prepare('SELECT * FROM users WHERE username=?');
+            $s->execute([trim((string)($_POST['username'] ?? ''))]);
+            $u = $s->fetch(PDO::FETCH_ASSOC);
+            if ($u && password_verify((string)($_POST['password'] ?? ''), $u['password_hash'])) {
+                session_regenerate_id(true);
+                $_SESSION['uid'] = (int)$u['id'];
+                header('Location: ?page=console');
+                exit;
+            }
+            $error = 'Wrong username or password.';
         }
-        $error = 'Wrong username or password.';
     }
     ?><!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Sign in - Remote web shell</title><style>
@@ -117,12 +161,24 @@ if (!$user) {
     input{display:block;width:100%;box-sizing:border-box;margin:.5rem 0 1rem;padding:.5rem;background:#1a1d21;color:#e8eaed;border:1px solid #444;border-radius:4px}
     button{padding:.5rem 1.5rem;background:#2f6feb;color:#fff;border:0;border-radius:4px;cursor:pointer}
     .err{color:#ff8181;margin:0 0 1rem;font-size:.9rem}
+    .ok{color:#7ee787;margin:0 0 1rem;font-size:.9rem}
+    .note{color:#9aa0a6;margin:0 0 1rem;font-size:.85rem}
+    small{color:#9aa0a6}
     </style></head><body><form class="card" method="post"><?=csrf_field()?>
     <h1 class="err" style="color:#e8eaed">Remote web shell</h1>
     <?php if($error): ?><p class="err"><?=h($error)?></p><?php endif; ?>
+    <?php if($notice): ?><p class="ok"><?=h($notice)?></p><?php endif; ?>
+    <?php if($needsSetup): ?>
+    <p class="note">First run: create the admin account. This form locks itself once an account exists.</p>
+    <label>Admin username<input name="username" required autofocus></label>
+    <label>Password <small>(min 8 characters)</small><input type="password" name="password" required minlength="8"></label>
+    <label>Repeat password<input type="password" name="password_confirm" required></label>
+    <button>Create admin and continue</button>
+    <?php else: ?>
     <label>Username<input name="username" required autofocus></label>
     <label>Password<input type="password" name="password" required></label>
-    <button>Sign in</button></form></body></html><?php
+    <button>Sign in</button>
+    <?php endif; ?></form></body></html><?php
     exit;
 }
 

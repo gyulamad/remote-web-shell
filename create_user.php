@@ -1,5 +1,8 @@
 <?php
-// Remote web shell - creates a web user (task #121, MVP).
+// Remote web shell - creates a web user (task #121, MVP, OPTIONAL).
+// The normal path is the one-time setup form on the first page load of
+// server.php (works on hosts without shell access). This CLI helper stays
+// for hosts where a shell is available, or for creating further users.
 // Usage: php create_user.php <username> <password>
 declare(strict_types=1);
 
@@ -9,8 +12,8 @@ if ($argc < 3) {
 }
 $username = trim($argv[1]);
 $password = $argv[2];
-if ($username === '' || strlen($password) < 6) {
-    fwrite(STDERR, "Username must not be empty and the password needs at least 6 characters.\n");
+if ($username === '' || strlen($password) < 8) {
+    fwrite(STDERR, "Username must not be empty and the password needs at least 8 characters.\n");
     exit(1);
 }
 if (!is_dir(__DIR__ . '/data')) mkdir(__DIR__ . '/data', 0770, true);

@@ -15,8 +15,9 @@ Run it only on trusted, internal networks.
 | ----------------- | ------------------------------------------------------- |
 | `server.php`      | The web control plane: login page + console + JSON API  |
 | `agent.php`       | The terminal agent: polls, runs commands, posts results |
-| `config.php`      | Configuration (`agent_token`)                           |
-| `create_user.php` | CLI helper that creates a web user                      |
+| `config.example.php` | Configuration TEMPLATE (`agent_token` placeholder - not a secret) |
+| `config.php`      | Your real configuration - you create it from the example (step 2) |
+| `create_user.php` | OPTIONAL CLI helper that creates a web user (hosts with shell access) |
 | `data/app.db`     | SQLite database, created on first run                   |
 
 ## Requirements
@@ -29,8 +30,11 @@ Run it only on trusted, internal networks.
 
 1. Copy this folder to the web host (server) and to the terminal host (the
    machine that runs the commands). They can be the same machine for a test.
-2. Edit `config.php` and set a fresh, long random `agent_token`
-   (`head -c 24 /dev/urandom | base64` generates one).
+2. Copy `config.example.php` to `config.php` and set a fresh, long random
+   `agent_token` in it (on a host with shell access,
+   `head -c 24 /dev/urandom | base64` generates one; on a shell-less web
+   host, paste any long random string from a password generator). The
+   shipped example file is a placeholder, NOT a secret.
 3. On the web host, start the server (the built-in server is fine for the
    baseline; put it behind TLS-terminating nginx/Apache for anything else):
 
@@ -38,11 +42,14 @@ Run it only on trusted, internal networks.
    php -S 0.0.0.0:8088 server.php
    ```
 
-4. On the web host, create the users who may use the console:
-
-   ```bash
-   php create_user.php alice "her-password"
-   ```
+4. On the web host, create the admin account: open the site in a browser -
+   the FIRST page load shows a one-time setup form (admin username +
+   password >= 8 characters + confirm). Submit it and the account exists;
+   the setup form locks itself from then on and the page shows the ordinary
+   sign-in form. No shell access is needed for this step - it works on
+   free web hosting where `php create_user.php` could not run. (The CLI
+   helper stays available for hosts with shell access, or to create
+   further users: `php create_user.php alice "her-password"`.)
 
 5. On the terminal host, start the agent with the SAME token as in step 2:
 
@@ -50,8 +57,8 @@ Run it only on trusted, internal networks.
    php agent.php --url=http://your-web-host:8088/server.php --token=SECRET --interval=3 --name=lab-agent
    ```
 
-6. Open `http://your-web-host:8088/?page=console`, sign in as the user from
-   step 4, type a command (e.g. `uptime && df -h`) and press Run. The agent
+6. Open `http://your-web-host:8088/?page=console`, sign in as the admin
+   you created in step 4, type a command (e.g. `uptime && df -h`) and press Run. The agent
    claims it within its poll interval, runs it and the output appears in the
    row. Use the Kill button while a command runs: the agent notices the kill
    request within a second and terminates the process (the row shows
@@ -68,7 +75,7 @@ Run it only on trusted, internal networks.
   - `POST /?api=result`           - deliver output + exit code
 - Authentication: the web console uses PHP sessions after a
   username/password sign-in (CSRF-protected forms); the agent uses the
-  shared bearer token in `config.php`.
+  shared bearer token from the `agent_token` you set in `config.php`.
 - Output is capped at 100 KB per command.
 
 ## Security notes (read before exposing anything)
@@ -81,4 +88,6 @@ Run it only on trusted, internal networks.
 - The token is shared by all agents in this baseline; per-agent tokens and
   per-agent allowlists are the obvious next hardening steps.
 - Keep `config.php` out of any public directory (the server never serves
-  it; only `server.php` is an entry point).
+  it; only `server.php` is an entry point). The shipped
+  `config.example.php` is a template with a placeholder and carries no
+  secret.
