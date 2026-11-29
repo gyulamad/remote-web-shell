@@ -7,20 +7,29 @@
 //
 // Usage:
 //   php agent.php --url=http://your-host:8088/server.php --token=SECRET [--interval=3] [--name=my-agent]
+//                  [--query-token=1]
+//   --query-token sends the token as a ?token= URL parameter instead of the
+//   Authorization header: some CGI/FastCGI hosts strip that header and every
+//   API call would 401 (server.php accepts both). Note the trade-off: the
+//   token then appears in access logs, so use it only when the header route
+//   genuinely fails.
 declare(strict_types=1);
 
-$opts = ['url' => '', 'token' => '', 'interval' => '3', 'name' => 'agent'];
+$opts = ['url' => '', 'token' => '', 'interval' => '3', 'name' => 'agent', 'query-token' => '0'];
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--([a-z]+)=(.*)$/', $arg, $m) && array_key_exists($m[1], $opts)) $opts[$m[1]] = $m[2];
+    if (preg_match('/^--([a-z-]+)=(.*)$/', $arg, $m) && array_key_exists($m[1], $opts)) $opts[$m[1]] = $m[2];
 }
 if ($opts['url'] === '' || $opts['token'] === '') {
-    fwrite(STDERR, "Usage: php agent.php --url=http://host/server.php --token=SECRET [--interval=3] [--name=agent]\n");
+    fwrite(STDERR, "Usage: php agent.php --url=http://host/server.php --token=SECRET [--interval=3] [--name=agent] [--query-token=1]\n");
     exit(1);
 }
 $interval = max(1, (int)$opts['interval']);
 $base = rtrim($opts['url'], '/');
+// The token rides in the URL when the host strips the Authorization header.
+$queryToken = $opts['query-token'] === '1' || $opts['query-token'] === 'true' ? rawurlencode($opts['token']) : '';
 
-function api(string $base, string $token, string $path, ?array $body = null, array $headers = []): array {
+function api(string $base, string $token, string $path, ?array $body = null, array $headers = [], string $queryToken = ''): array {
+    if ($queryToken !== '') $path .= (str_contains($path, '?') ? '&' : '?') . 'token=' . $queryToken;
     $hdr = ['Authorization: Bearer ' . $token, 'Accept: application/json'];
     foreach ($headers as $h) $hdr[] = $h;
     $ch = curl_init($base . $path);
@@ -46,7 +55,7 @@ function api(string $base, string $token, string $path, ?array $body = null, arr
 echo "[agent] polling $base every {$interval}s - Ctrl+C stops it\n";
 while (true) {
     try {
-        $cmd = api($base, $opts['token'], '/?api=claim', [], ['X-Agent-Name: ' . $opts['name']]);
+        $cmd = api($base, $opts['token'], '/?api=claim', [], ['X-Agent-Name: ' . $opts['name']], $queryToken);
         if (!isset($cmd['id'])) { sleep($interval); continue; }
         $id = (int)$cmd['id'];
         $command = (string)$cmd['command'];
@@ -61,7 +70,7 @@ while (true) {
         $status = proc_get_status($proc);
         while ($status['running']) {
             usleep(500000);
-            $kc = api($base, $opts['token'], '/?api=killcheck&id=' . $id);
+            $kc = api($base, $opts['token'], '/?api=killcheck&id=' . $id, null, [], $queryToken);
             if (!empty($kc['kill'])) { proc_terminate($proc); $killed = true; }
             $status = proc_get_status($proc);
         }
@@ -75,7 +84,7 @@ while (true) {
             'status' => $killed ? 'killed' : ($status['exitcode'] === 0 ? 'done' : ($status['exitcode'] < 0 ? 'error' : 'done')),
             'exit_code' => $status['exitcode'],
             'output' => $output,
-        ]);
+        ], [], $queryToken);
         echo "[agent] #$id " . ($killed ? 'killed' : 'finished') . " (exit {$status['exitcode']})\n";
     } catch (Throwable $e) {
         fwrite(STDERR, '[agent] ' . $e->getMessage() . "\n");

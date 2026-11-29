@@ -29,8 +29,14 @@ $config = require $configFile;
 const OUTPUT_LIMIT = 100000; // chars of command output kept per command
 
 // --- database (SQLite file, created on first run) ---------------------------
-if (!is_dir(__DIR__ . '/data')) mkdir(__DIR__ . '/data', 0770, true);
-$pdo = new PDO('sqlite:' . __DIR__ . '/data/app.db');
+// "data_dir" in config.php is OPTIONAL: hosts without .htaccess support
+// (nginx style) can move the database outside the web root, because it holds
+// password hashes and command output. The default stays next to this script,
+// where the shipped data/.htaccess blocks web access on Apache.
+$dataDir = (string)($config['data_dir'] ?? '');
+if ($dataDir === '') $dataDir = __DIR__ . '/data';
+if (!is_dir($dataDir)) mkdir($dataDir, 0770, true);
+$pdo = new PDO('sqlite:' . $dataDir . '/app.db');
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pdo->exec('CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

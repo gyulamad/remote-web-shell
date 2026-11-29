@@ -10,4 +10,8 @@
 // the only one that ships with the package.
 return [
     "agent_token" => "CHANGE-ME-to-a-long-random-token",
+    // OPTIONAL: only for hosts WITHOUT .htaccess support (nginx style) - move
+    // the SQLite database outside the web root (it holds password hashes and
+    // command output). On Apache the shipped data/.htaccess already blocks it:
+    // "data_dir" => "/home/you/rws-data",
 ];
