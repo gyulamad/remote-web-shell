@@ -1,0 +1,30 @@
+# Remote web shell - Apache configuration for shared hosting (task #121, MVP v3).
+#
+# Free web hosts serve the docroot with Apache: DirectoryIndex makes the bare
+# domain serve index.php, the Authorization pass-through keeps the agent's
+# bearer token alive on CGI/FastCGI setups that would otherwise strip it, and
+# the real configuration is never served to the web.
+# If a host rejects a directive here (500 error), that line can be deleted -
+# only DirectoryIndex and the deny rules are load-bearing.
+
+DirectoryIndex index.php
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    # CGI/FastCGI hosts drop the Authorization header; give it back to PHP so
+    # the agent's "Authorization: Bearer ..." reaches server.php (agent.php
+    # also accepts --query-token as a fallback, see README.md).
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>
+
+# config.php carries the agent token: PHP includes it, the web must not read it.
+<Files "config.php">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</Files>

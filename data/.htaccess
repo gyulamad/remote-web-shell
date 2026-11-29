@@ -1,0 +1,12 @@
+# Remote web shell (task #121, MVP v3) - the SQLite database must never be
+# readable over the web: it holds password hashes and command output.
+# On Apache this blocks /data/app.db directly. On hosts WITHOUT .htaccess
+# support (nginx style) set "data_dir" in config.php to a path outside the
+# web root instead - see README.md, "Hosting notes".
+<IfModule mod_authz_core.c>
+    Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+    Order allow,deny
+    Deny from all
+</IfModule>
