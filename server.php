@@ -15,7 +15,7 @@ session_start();
 // guard below says exactly that instead of a bare "failed to open stream".
 $configFile = __DIR__ . '/config.php';
 if (!is_file($configFile)) {
-    $hint = 'config.php not found - copy config.example.php to config.php and set a long random agent_token in it (README.md, installation step 2).';
+    $hint = 'config.php not found - open install.php in your browser to run the first-run installer (#246), or copy config.example.php to config.php and set a long random agent_token in it (README.md, installation step 2).';
     if (isset($_GET['api'])) {
         header('Content-Type: application/json; charset=utf-8');
         header('Cache-Control: no-store');

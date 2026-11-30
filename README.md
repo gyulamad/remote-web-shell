@@ -13,6 +13,7 @@ Run it only on trusted, internal networks.
 
 | File              | What it is                                              |
 | ----------------- | ------------------------------------------------------- |
+| `install.php`     | One-file installer: fetches the app, writes config.php, creates the admin, deletes itself (task #249) |
 | `index.php`       | Web-hosting entry point: makes the bare domain serve the app |
 | `setup.php`       | Forwards to the first-load admin setup (there is no separate setup script) |
 | `server.php`      | The web control plane: login page + console + JSON API  |
@@ -26,7 +27,9 @@ Run it only on trusted, internal networks.
 
 ## Requirements
 
-- PHP 8.1+ with the `pdo_sqlite`, `curl` and `openssl` extensions enabled.
+- PHP 8.1+ with the `pdo_sqlite`, `curl` and `openssl` extensions enabled
+  (the installer additionally needs the `zip` extension; routes A/B below
+  work without it).
 - The agent machine needs a POSIX shell (`bash`/`sh`) - commands run through
   it. Windows is out of scope for this baseline.
 - The WEB HOST needs no shell at all: it only serves PHP pages. A free web
@@ -35,12 +38,44 @@ Run it only on trusted, internal networks.
 
 ## Installation
 
-Two routes - **A. free web hosting without shell/SSH** and **B. a machine
-you control with shell access**. Pick the one that matches your host; both
-end with the agent running on the terminal host and the console in your
-browser.
+Three routes - **0. the one-file installer `install.php` (recommended)**,
+**A. free web hosting without shell/SSH (manual)** and **B. a machine you
+control with shell access (manual)**. Pick the one that matches your host;
+all three end with the agent running on the terminal host and the console in
+your browser.
 
-### A. Free web hosting (no shell, no SSH) - e.g. InfinityFree-style hosts
+### 0. The one-file installer (recommended, works on shell-less hosts)
+
+1. Upload ONLY `install.php` into the web root your hosting gives you
+   (`htdocs/`, `public_html/`, `www/`, ...).
+2. Open it in a browser: `https://your-domain/install.php`.
+3. **Step 1 - source.** Pick either a branch or commit of this project's
+   GitHub repo (the reference field defaults to `develop`) or a zip of the
+   app built from this repository. The installer downloads/unpacks the app
+   into the web root - `install.php` itself and an existing `config.php` are
+   never touched, and archive entries that would escape the web root are
+   refused.
+4. **Step 2 - configuration.** The installer writes `config.php` from the
+   shipped template with a freshly generated high-entropy `agent_token`.
+   SAVE the token it shows - the terminal agent needs exactly that value
+   (it is also inside `config.php`). An optional data directory field moves
+   the SQLite database outside the web root for hosts without `.htaccess`
+   support.
+5. **Step 3 - admin account.** Choose the admin username and password
+   (at least 8 characters). The account is created in the app's own SQLite
+   database.
+6. Done: the installer DELETES ITSELF, so it only ever worked on the first
+   run (a host that refuses the deletion gets an `install.lock` file and the
+   installer refuses every later request instead - delete `install.php`
+   from the web root when you can). Open the app, sign in as the admin you
+   created, and start the agent on the terminal host with the saved token
+   (the agent command is shown on the installer's final page).
+
+If a step fails, the page shows the error details and a **Restart the
+install process** button; nothing partial blocks a retry (a config already
+written is kept and the installer resumes at the admin step).
+
+### A. Free web hosting (no shell, no SSH) - manual, no installer
 
 1. Upload ALL the package files into the web root your hosting gives you
    (`htdocs/`, `public_html/`, `www/`, ...). Keep the file names exactly as
@@ -124,40 +159,16 @@ browser.
   because the one-time setup was never a separate script - it is the first
   page load of the main entry.
 
-## Deploying updates (deploy.sh, task #243)
+## Updating an existing install
 
-`deploy.sh` uploads a fresh clone of a chosen revision to the web host over
-FTP - the shell-free update path for route A installs:
-
-    ./deploy.sh
-
-It ASKS for everything it needs (repo, branch or commit hash, FTP host,
-username and password, target directory - each with a default: this project's
-GitHub repo, `develop`, `ftpupload.net`, `htdocs`), then clones, resolves the
-revision and uploads every TRACKED file. Non-interactive runs can pass flags
-or `RWS_DEPLOY_*` environment variables instead (`./deploy.sh --help`).
-
-What it guarantees:
-
-- **FTPS by default** - the control and data channels require explicit TLS
-  (`--ssl-reqd`); `--no-tls` downgrades to plaintext FTP only on request,
-  `--insecure-tls` accepts self-signed server certificates.
-- **Only tracked files travel** - the upload set is `git ls-files` of a fresh
-  clone, so `.git/`, untracked junk and build artifacts never ride along, and
-  `config.php` (never tracked since the v2 rework) is never clobbered.
-- **Nothing else on the server is touched** - no deletion, no rename; files
-  not present in the chosen revision simply stay as they are.
-- **Credentials never rest** - the password is prompted hidden, never written
-  to disk and never printed (logs and dry-run plan are redaction-safe);
-  a failed upload keeps the clone and `upload-errors.log` for diagnosis and
-  everything is cleaned up on success.
-- **Preview first** - `./deploy.sh --dry-run` prints the full upload plan
-  (file list, target URLs, TLS mode) without any network I/O.
-
-Exit codes: 0 success, 64 usage, 65 missing tools, 66 clone failed,
-67 branch/hash not found, 68 upload failed, 69 aborted by the operator,
-70 internal error. The suite in `tests/shell/test_deploy.sh` pins all of it
-(dry-run plan, prompt flow, real-FTP and real-FTPS end-to-end runs, negatives).
+An installed app is updated by replacing its files with a newer revision:
+build or download a zip of the revision you want (the same package the
+installer uses), upload the files into the web root and let them overwrite
+the old ones. `config.php` and the `data/` directory are YOURS - they are
+not part of any package, so nothing about them changes when the app files
+are replaced. The installer does not participate in updates: it only works
+on the first run and refuses to run on an installed app. A fresh install on
+a new host is exactly one `install.php` upload away (route 0 above).
 
 ## How it works
 
@@ -175,6 +186,11 @@ Exit codes: 0 success, 64 usage, 65 missing tools, 66 clone failed,
 
 ## Security notes (read before exposing anything)
 
+- `install.php` is a bootstrap: it only works before an install exists
+  (it refuses once `config.php` and an admin account are in place) and it
+  deletes itself on success - after installing, `install.php` must not be
+  on the host at all. If a step failed halfway, the installer may still be
+  there; finish the install or delete the file by hand.
 - Everything runs with the permissions of the agent process - anyone with
   console access can execute arbitrary commands on the terminal host. Only
   create accounts for people you trust with that.
