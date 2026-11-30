@@ -124,6 +124,41 @@ browser.
   because the one-time setup was never a separate script - it is the first
   page load of the main entry.
 
+## Deploying updates (deploy.sh, task #243)
+
+`deploy.sh` uploads a fresh clone of a chosen revision to the web host over
+FTP - the shell-free update path for route A installs:
+
+    ./deploy.sh
+
+It ASKS for everything it needs (repo, branch or commit hash, FTP host,
+username and password, target directory - each with a default: this project's
+GitHub repo, `develop`, `ftpupload.net`, `htdocs`), then clones, resolves the
+revision and uploads every TRACKED file. Non-interactive runs can pass flags
+or `RWS_DEPLOY_*` environment variables instead (`./deploy.sh --help`).
+
+What it guarantees:
+
+- **FTPS by default** - the control and data channels require explicit TLS
+  (`--ssl-reqd`); `--no-tls` downgrades to plaintext FTP only on request,
+  `--insecure-tls` accepts self-signed server certificates.
+- **Only tracked files travel** - the upload set is `git ls-files` of a fresh
+  clone, so `.git/`, untracked junk and build artifacts never ride along, and
+  `config.php` (never tracked since the v2 rework) is never clobbered.
+- **Nothing else on the server is touched** - no deletion, no rename; files
+  not present in the chosen revision simply stay as they are.
+- **Credentials never rest** - the password is prompted hidden, never written
+  to disk and never printed (logs and dry-run plan are redaction-safe);
+  a failed upload keeps the clone and `upload-errors.log` for diagnosis and
+  everything is cleaned up on success.
+- **Preview first** - `./deploy.sh --dry-run` prints the full upload plan
+  (file list, target URLs, TLS mode) without any network I/O.
+
+Exit codes: 0 success, 64 usage, 65 missing tools, 66 clone failed,
+67 branch/hash not found, 68 upload failed, 69 aborted by the operator,
+70 internal error. The suite in `tests/shell/test_deploy.sh` pins all of it
+(dry-run plan, prompt flow, real-FTP and real-FTPS end-to-end runs, negatives).
+
 ## How it works
 
 - `commands` table: one row per submitted command
