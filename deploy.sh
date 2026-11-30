@@ -62,7 +62,7 @@ DEFAULT_REPO="https://github.com/gyulamad/remote-web-shell"
 DEFAULT_REF="develop"
 DEFAULT_FTP_HOST="ftpupload.net"
 DEFAULT_FTP_PORT="21"
-DEFAULT_FTP_DIR="htdocs"
+DEFAULT_FTP_DIR="shell.page.gd/htdocs"
 
 EXIT_OK=0
 EXIT_USAGE=64
